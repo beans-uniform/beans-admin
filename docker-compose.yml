@@ -1,0 +1,53 @@
+version: '3.8'
+
+services:
+  # MinIO 服务配置
+  minio:
+    image: minio/minio:latest
+    container_name: beans-admin-minio
+    environment:
+      - MINIO_ACCESS_KEY=minioaccesskey   # 设置 MinIO 的访问密钥
+      - MINIO_SECRET_KEY=miniosecretkey   # 设置 MinIO 的密钥
+    ports:
+      - "9000:9000"   # 映射 MinIO 的 HTTP 服务端口
+    volumes:
+      - ./_data/minio:/data
+      # - beans_minio_data:/data  # 使用 Docker 卷存储 MinIO 数据
+    command: server /data   # 启动 MinIO 服务
+    restart: always
+
+  # PostgreSQL 服务配置
+  postgres:
+    image: postgres:latest
+    container_name: beans-admin-postgres
+    environment:
+      - POSTGRES_USER=admin   # PostgreSQL 数据库用户
+      - POSTGRES_PASSWORD=admin  # PostgreSQL 用户密码
+      - POSTGRES_DB=beans-admin  # PostgreSQL 默认数据库
+    ports:
+      - "5432:5432"  # 映射 PostgreSQL 的服务端口
+    volumes:
+      - ./_data/postgres:/var/lib/postgresql/18/main
+      # - ./_data/postgres:/var/lib/postgresql/data
+      # - beans_postgres_data:/var/lib/postgresql/data  # 使用 Docker 卷存储 PostgreSQL 数据
+    restart: always
+
+  redis:
+    image: redis:latest
+    container_name: beans-admin-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - ./_data/redis:/data
+      # - beans_redis_data:/data
+    restart: always
+    command: redis-server --requirepass admin
+
+# 定义卷
+# volumes:
+  # beans_minio_data:
+    # driver: local
+  # beans_postgres_data:
+    # driver: local
+  # beans_redis_data:
+    # driver: local

@@ -1,0 +1,58 @@
+package mqclient
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"testing"
+
+	"beans/admin/internal/config"
+
+	"github.com/joho/godotenv"
+)
+
+func TestProducer(t *testing.T) {
+	var err error
+	err = godotenv.Load("../../.env")
+	if err != nil {
+		fmt.Printf("Load .env file warning: %v\n", err)
+	}
+	// init config
+	config.InitConfig()
+	connConfig := DefaultConnectionConfig(config.GlobalConfig.RabbitMQ)
+	conn, err := NewConnection(connConfig)
+	if err != nil {
+		t.Fatalf("Failed to create connection: %v", err)
+	}
+	defer conn.Close()
+
+	producer, err := NewProducer(conn.GetConnection())
+	if err != nil {
+		t.Fatalf("Failed to create producer: %v", err)
+	}
+
+	fastUploadMessage := &types.FastUploadWorkerMessage{
+		TraceID:                   "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
+		BeCopyFileResourceUUIDMap: map[string]string{"xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx": "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"},
+	}
+	jsonMessage, err := json.Marshal(fastUploadMessage)
+	if err != nil {
+		t.Fatalf("Failed to marshal message: %v", err)
+	}
+	bs := []byte(jsonMessage)
+
+	err = producer.DeclareQueue(config.GlobalConfig.FastUploadTask.QueueName)
+	if err != nil {
+		t.Fatalf("Failed to declare queue: %v", err)
+	}
+
+	err = producer.Publish(context.Background(), bs, PublishOptions{
+		Exchange:   "",
+		RoutingKey: config.GlobalConfig.FastUploadTask.QueueName,
+	})
+	if err != nil {
+		t.Fatalf("Failed to publish message: %v", err)
+	}
+	defer producer.Close()
+
+}

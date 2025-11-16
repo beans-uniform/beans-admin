@@ -1,0 +1,76 @@
+appName="gis-admin"
+# Database Configuration
+[database]
+type = "pgsql"
+host = "127.0.0.1"
+port = 5432
+userName = "admin"
+password = "admin"
+database = "gis"
+charset = "utf8"
+timezone = "Asia/Shanghai"
+maxOpen = 100
+maxLifetime = "30s"
+maxRetries = 3
+retryInterval = "1s"
+maxIdleConns = 10
+connMaxLifetime = "1h"
+connMaxIdleTime = "10m"
+healthCheckPeriod = "1m"
+
+# MinIO Configuration
+[minio]
+endpoint = "localhost:9000"
+accessKeyID = "minioaccesskey"
+secretAccessKey = "miniosecretkey"
+useSSL = false
+bucketName = "default-bucket"
+
+# Server Configuration
+[server]
+address = ":10088"
+accessLogEnabled = false
+errorLogEnabled = false
+dumpRouterMap = true
+
+# Logger Configuration
+[logger]
+fileDir = "logs"
+appName = "tx.com-admin"
+level = "info"
+maxSize = 100
+maxBackups = 10
+maxAge = 30
+compress = true
+enableConsole = true
+consoleEncoderConfig = "formatter"
+callerSkip = 0
+
+# redis
+[redis]
+addr = "127.0.0.1:6379"
+userName = ""
+password = "admin"
+db = 0
+isCluster = false
+clusterAddrs = []
+
+# jwt
+[jwt]
+secretKey = "agent-storage-g-jwt-secret-key-2025-dev-config-minimum-32-chars"
+accessTokenExpiry = "24h"
+refreshTokenExpiry = "168h"
+robotTokenExpiry = "720h"
+issuer = "tx.com-admin"
+allowedSkew = "5m"
+enableRefreshRotation = true
+
+[s3]
+endpoint = "localhost:9000"
+accessKeyID = "minioaccesskey"
+secretAccessKey = "miniosecretkey"
+useSSL = false
+bucketName = "default-bucket"
+region = ""
+id = 1
+type = "minio"

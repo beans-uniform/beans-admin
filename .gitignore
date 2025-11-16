@@ -1,0 +1,73 @@
+# Binaries
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+
+# Go build output
+/bin/
+/build/
+/dist/
+/tmp/
+/out/
+
+# Go coverage
+*.coverprofile
+*.cov
+cover.out
+
+# Go modules
+vendor/
+
+# Logs
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDEs
+.vscode/
+.idea/
+*.iml
+
+# GoLand / JetBrains
+*.ipr
+*.iws
+
+# Environment files
+.env
+.env.*
+*.local
+
+# Cgo / cache
+*.pyc
+*.swp
+*.swo
+*.tmp
+
+# Docker & compose
+docker-data/
+docker-volume/
+
+# Air / live reload
+.air/
+.air.toml
+
+# Wire generated files
+wire_gen.go
+
+# Swagger / generated docs
+docs/swagger/*
+!docs/swagger/.gitkeep
+
+# go test cache
+.cache/
+
+# Dev containers
+.devcontainer/
+
+_data

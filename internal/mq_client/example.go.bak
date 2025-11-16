@@ -1,0 +1,344 @@
+package mqclient
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"time"
+
+	"cybertron.com/file_system/config"
+	amqp "github.com/rabbitmq/amqp091-go"
+)
+
+// ExampleUsage demonstrates how to use the optimized MQ client
+func ExampleUsage() {
+	// Configure RabbitMQ connection
+	rabbitMQConfig := &config.RabbitMQConfig{
+		Username: "guest",
+		Password: "guest",
+		Addr:     "localhost:5672",
+	}
+
+	// Create connection configuration with custom settings
+	connConfig := DefaultConnectionConfig(rabbitMQConfig)
+	connConfig.MaxRetries = 10
+	connConfig.RetryInterval = 3 * time.Second
+	connConfig.HeartbeatInterval = 30 * time.Second
+	connConfig.EnableAutoRecover = true
+
+	// Create connection with event handlers
+	conn, err := NewConnection(connConfig,
+		WithOnConnect(func() {
+			log.Println("Connected to RabbitMQ")
+		}),
+		WithOnDisconnect(func(err error) {
+			log.Printf("Disconnected from RabbitMQ: %v", err)
+		}),
+		WithOnReconnect(func() {
+			log.Println("Reconnected to RabbitMQ")
+		}),
+	)
+	if err != nil {
+		log.Fatalf("Failed to create connection: %v", err)
+	}
+	defer conn.Close()
+
+	// Set up monitoring
+	metrics := NewDefaultMetricsCollector()
+	errorReporter := NewLoggingErrorReporter()
+
+	// Example 1: Producer Usage
+	ExampleProducerUsage(conn, metrics, errorReporter)
+
+	// Example 2: Consumer Usage
+	ExampleConsumerUsage(conn, metrics, errorReporter)
+}
+
+// ExampleProducerUsage demonstrates producer usage
+func ExampleProducerUsage(conn *Connection, metrics MetricsCollector, errorReporter ErrorReporter) {
+	// Create producer with confirm mode and retry
+	producer, err := NewProducer(conn.GetConnection(),
+		WithConfirmMode(),
+		WithPublishTimeout(10*time.Second),
+		WithRetryCount(3),
+	)
+	if err != nil {
+		log.Fatalf("Failed to create producer: %v", err)
+	}
+	defer producer.Close()
+
+	// Wrap with monitoring
+	instrumentedProducer := NewInstrumentedProducer(producer, metrics, errorReporter)
+
+	// Publish messages
+	ctx := context.Background()
+
+	// Publish a simple message
+	err = instrumentedProducer.Publish(ctx, []byte("Hello, World!"), PublishOptions{
+		Exchange:   "my_exchange",
+		RoutingKey: "my.routing.key",
+		Headers:    amqp.Table{"source": "example"},
+		Priority:   5,
+	})
+	if err != nil {
+		log.Printf("Failed to publish message: %v", err)
+	}
+
+	// Publish a batch of messages
+	for i := 0; i < 10; i++ {
+		message := fmt.Sprintf("Batch message %d", i)
+		err = instrumentedProducer.Publish(ctx, []byte(message), PublishOptions{
+			Exchange:   "batch_exchange",
+			RoutingKey: "batch.message",
+			Headers:    amqp.Table{"batch_id": i},
+		})
+		if err != nil {
+			log.Printf("Failed to publish batch message %d: %v", i, err)
+		}
+	}
+
+	log.Println("Producer example completed")
+}
+
+// ExampleConsumerUsage demonstrates consumer usage
+func ExampleConsumerUsage(conn *Connection, metrics MetricsCollector, errorReporter ErrorReporter) {
+	// Create consumer configuration
+	consumerConfig := DefaultConsumerConfig("my_queue")
+	consumerConfig.WorkerCount = 10
+	consumerConfig.PrefetchCount = 5
+	consumerConfig.MessageTimeout = 30 * time.Second
+	consumerConfig.RetryPolicy = &RetryPolicy{
+		MaxRetries:      5,
+		InitialInterval: 2 * time.Second,
+		MaxInterval:     60 * time.Second,
+		Multiplier:      2.0,
+	}
+
+	// Create consumer
+	consumer, err := NewConsumer(conn.GetConnection(), consumerConfig)
+	if err != nil {
+		log.Fatalf("Failed to create consumer: %v", err)
+	}
+
+	// Wrap with monitoring
+	instrumentedConsumer := NewInstrumentedConsumer(consumer, metrics, errorReporter)
+
+	// Register message handlers
+	instrumentedConsumer.RegisterHandler("user.created", func(ctx context.Context, msg amqp.Delivery) error {
+		log.Printf("Processing user creation: %s", string(msg.Body))
+
+		// Simulate processing time
+		time.Sleep(100 * time.Millisecond)
+
+		// Simulate occasional errors for demonstration
+		if string(msg.Body) == "error" {
+			return fmt.Errorf("simulated processing error")
+		}
+
+		return nil
+	})
+
+	instrumentedConsumer.RegisterHandler("order.placed", func(ctx context.Context, msg amqp.Delivery) error {
+		log.Printf("Processing order: %s", string(msg.Body))
+
+		// Simulate longer processing time
+		time.Sleep(500 * time.Millisecond)
+
+		return nil
+	})
+
+	instrumentedConsumer.RegisterHandler("notification.send", func(ctx context.Context, msg amqp.Delivery) error {
+		log.Printf("Sending notification: %s", string(msg.Body))
+		return nil
+	})
+
+	// Set custom error handler
+	instrumentedConsumer.SetErrorHandler(func(err *ConsumerError) {
+		log.Printf("Consumer error: %v", err)
+
+		// Custom error handling logic
+		switch err.Type {
+		case ErrorTypeTimeout:
+			log.Printf("Message timeout for routing key: %s", err.RoutingKey)
+		case ErrorTypePanic:
+			log.Printf("Handler panic for routing key: %s", err.RoutingKey)
+		case ErrorTypeNoHandler:
+			log.Printf("No handler for routing key: %s", err.RoutingKey)
+		}
+	})
+
+	// Start consumer
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	err = instrumentedConsumer.Start(ctx)
+	if err != nil {
+		log.Fatalf("Failed to start consumer: %v", err)
+	}
+
+	// Run for a while to process messages
+	log.Println("Consumer started, processing messages...")
+
+	// Print stats periodically
+	ticker := time.NewTicker(10 * time.Second)
+	defer ticker.Stop()
+
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				stats := instrumentedConsumer.GetStats()
+				log.Printf("Consumer stats - Processed: %d, Failed: %d, Retries: %d, Processing: %d",
+					stats.Processed, stats.Failed, stats.Retries, stats.Processing)
+			}
+		}
+	}()
+
+	// Simulate running for 30 seconds
+	time.Sleep(30 * time.Second)
+
+	// Gracefully stop consumer
+	log.Println("Stopping consumer...")
+	err = instrumentedConsumer.Stop()
+	if err != nil {
+		log.Printf("Error stopping consumer: %v", err)
+	}
+
+	log.Println("Consumer example completed")
+}
+
+// ExampleConnectionManagement demonstrates connection management
+func ExampleConnectionManagement() {
+	rabbitMQConfig := &config.RabbitMQConfig{
+		Username: "guest",
+		Password: "guest",
+		Addr:     "localhost:5672",
+	}
+
+	connConfig := DefaultConnectionConfig(rabbitMQConfig)
+
+	// Create connection
+	conn, err := NewConnection(connConfig)
+	if err != nil {
+		log.Fatalf("Failed to create connection: %v", err)
+	}
+	defer conn.Close()
+
+	// Set up monitoring
+	metrics := NewDefaultMetricsCollector()
+	instrumentedConn := NewInstrumentedConnection(conn, metrics)
+
+	// Check connection status
+	if instrumentedConn.IsConnected() {
+		log.Println("Connection is healthy")
+	}
+
+	// Perform health check
+	err = instrumentedConn.HealthCheck()
+	if err != nil {
+		log.Printf("Health check failed: %v", err)
+	} else {
+		log.Println("Health check passed")
+	}
+
+	// Monitor connection state
+	state := instrumentedConn.GetState()
+	log.Printf("Connection state: %s", state.String())
+
+	// Simulate connection issue and recovery
+	log.Println("Simulating connection recovery...")
+	time.Sleep(2 * time.Second)
+
+	log.Println("Connection management example completed")
+}
+
+// ExampleCustomRetryPolicy demonstrates custom retry policies
+func ExampleCustomRetryPolicy() {
+	// Linear backoff strategy
+	linearBackoff := &LinearBackoffStrategy{
+		Initial:   1 * time.Second,
+		Max:       30 * time.Second,
+		Increment: 2 * time.Second,
+	}
+
+	// Exponential backoff strategy
+	expBackoff := &ExponentialBackoffStrategy{
+		Initial:    500 * time.Millisecond,
+		Max:        60 * time.Second,
+		Multiplier: 1.5,
+	}
+
+	// Test backoff calculations
+	log.Println("Linear backoff progression:")
+	for i := 1; i <= 10; i++ {
+		backoff := linearBackoff.NextBackoff(i)
+		log.Printf("Attempt %d: %v", i, backoff)
+	}
+
+	log.Println("\nExponential backoff progression:")
+	for i := 1; i <= 10; i++ {
+		backoff := expBackoff.NextBackoff(i)
+		log.Printf("Attempt %d: %v", i, backoff)
+	}
+}
+
+// ExampleMetricsCollection demonstrates metrics collection
+func ExampleMetricsCollection() {
+	metrics := NewDefaultMetricsCollector()
+
+	// Simulate some metrics
+	metrics.IncrementCounter("test.counter", map[string]string{"type": "example"})
+	metrics.UpdateGauge("test.gauge", 42.0, map[string]string{"unit": "percent"})
+	metrics.RecordHistogram("test.duration", 150*time.Millisecond, map[string]string{"operation": "test"})
+	metrics.RecordTiming("test.timing", 2*time.Second, map[string]string{"method": "example"})
+
+	// Read metrics back
+	counterValue := metrics.GetCounterValue("test.counter", map[string]string{"type": "example"})
+	gaugeValue := metrics.GetGaugeValue("test.gauge", map[string]string{"unit": "percent"})
+
+	log.Printf("Counter value: %d", counterValue)
+	log.Printf("Gauge value: %f", gaugeValue)
+
+	log.Println("Metrics collection example completed")
+}
+
+// ExampleErrorHandling demonstrates different error handling scenarios
+func ExampleErrorHandling() {
+	// Create error reporter
+	errorReporter := NewLoggingErrorReporter()
+	errorReporter.SetLevel(ErrorLevelWarn)
+
+	// Create different types of errors
+	errors := []*ConsumerError{
+		{
+			Type:       ErrorTypeHandler,
+			Message:    "Handler execution failed",
+			RoutingKey: "user.created",
+			Err:        fmt.Errorf("database connection lost"),
+			Timestamp:  time.Now(),
+		},
+		{
+			Type:       ErrorTypeTimeout,
+			Message:    "Message processing timeout",
+			RoutingKey: "slow.operation",
+			Err:        context.DeadlineExceeded,
+			Timestamp:  time.Now(),
+		},
+		{
+			Type:       ErrorTypePanic,
+			Message:    "Handler panicked",
+			RoutingKey: "panic.test",
+			Err:        fmt.Errorf("runtime panic: index out of range"),
+			Timestamp:  time.Now(),
+		},
+	}
+
+	// Report errors
+	for _, err := range errors {
+		errorReporter.ReportError(err)
+	}
+
+	log.Println("Error handling example completed")
+}
