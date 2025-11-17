@@ -18,7 +18,7 @@ type UserInfoResponse struct {
 
 type UserInfoResponseWithToken struct {
 	UserInfoResponse
-	Token string `json:"token"`
+	Token string `json:"accessToken"`
 }
 
 type UserListResponse struct {

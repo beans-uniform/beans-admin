@@ -6,7 +6,7 @@ host = "127.0.0.1"
 port = 5432
 userName = "admin"
 password = "admin"
-database = "gis"
+database = "beans-admin"
 charset = "utf8"
 timezone = "Asia/Shanghai"
 maxOpen = 100
@@ -61,7 +61,7 @@ secretKey = "agent-storage-g-jwt-secret-key-2025-dev-config-minimum-32-chars"
 accessTokenExpiry = "24h"
 refreshTokenExpiry = "168h"
 robotTokenExpiry = "720h"
-issuer = "tx.com-admin"
+issuer = "beans-admin"
 allowedSkew = "5m"
 enableRefreshRotation = true
 

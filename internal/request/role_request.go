@@ -28,7 +28,7 @@ type UpdateRoleRequest struct {
 	Name        string `json:"name" binding:"required"`
 	DisplayName string `json:"display_name" binding:"required"`
 	Description string `json:"description" binding:"required"`
-	ParentID    int    `json:"parent_id" binding:"required"`
+	ParentID    int    `json:"parent_id"`
 	Status      int    `json:"status" binding:"required"`
 }
 
